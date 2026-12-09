@@ -29,9 +29,9 @@ the last ~200 slots, price within 5% of its 120-slot high, and its last ~60
 slots showing real crowd buying (several distinct buyers, net SOL flowing
 in, price up a little but not spiked). The first buy is 0.20 SOL, one stake
 per coin, no pyramiding. A position exits whole on the first of: stop-loss
-15% under cost, a 25% trailing stop once 15% up, a creator sell, or a
-3000-slot time limit (waived while 25% up); half the position is banked
-once it is 50% up, and the rest keeps riding the trail. Tiny 0.01 SOL probe round trips keep the
+8% under cost, a 15% trailing stop once 10% up, a fade in net flow, a
+creator sell, or a 1500-slot time limit (waived while 25% up); half the
+position is banked once it is 30% up, and the rest keeps riding the trail. Tiny 0.01 SOL probe round trips keep the
 run on pace for the 20-coin guardrail when rider entries are scarce.
 Everything is deterministic: no clock, no randomness, and iteration only
 over insertion-ordered dicts fed by the batch stream.
@@ -70,13 +70,14 @@ MAX_MAIN = 5           # most rider positions open at once
 MAX_EXPOSURE_SOL = 5.0  # most SOL at cost across all positions at once
 
 # --- exits ------------------------------------------------------------------
-STOP_LOSS = 0.15       # exit when close value falls this far under cost
-TRAIL = 0.25           # trailing stop from the position's best close value
-TRAIL_ARM = 0.15       # trailing stop arms once value reached cost * (1 + arm)
-TAKE_PROFIT = 0.50     # bank half the position once value reaches cost * (1 + this)
-MAX_HOLD = 3000        # slots; waived while the position is HOLD_IF_UP up
+STOP_LOSS = 0.08       # exit when close value falls this far under cost
+TRAIL = 0.15           # trailing stop from the position's best close value
+TRAIL_ARM = 0.10       # trailing stop arms once value reached cost * (1 + arm)
+TAKE_PROFIT = 0.30     # bank half the position once value reaches cost * (1 + this)
+FADE_WINDOW = 20       # exit when net SOL over this window falls below -FADE_NET
+FADE_NET_SOL = 1.0
+MAX_HOLD = 1500        # slots; waived while the position is HOLD_IF_UP up
 HOLD_IF_UP = 0.25
-CREATOR_WINDOW = 20    # slots of tape checked for a creator sell
 COOLDOWN = 200         # slots to wait after an exit before re-entering a curve
 MAX_ENTRIES = 2        # most entries per curve over the run
 
@@ -126,7 +127,7 @@ my_coins = set()  # mints own fills were on
 first_time = None
 last_time = None
 
-KEEP = max(WINDOW, HIGH_WINDOW, CROSS_WINDOW, CREATOR_WINDOW) + 5  # slots of tape to retain
+KEEP = max(WINDOW, HIGH_WINDOW, CROSS_WINDOW, FADE_WINDOW) + 5  # slots of tape to retain
 
 
 def tape_of(mint):
@@ -196,6 +197,16 @@ def entry_signal(t, now, rq_sol):
     if top > MAX_BUYER_SHARE * buy_sol:
         return False  # one wallet is the whole tape: likely a bundle, not a crowd
     return True
+
+
+def net_flow(t, now, window):
+    """Net recorded SOL (buys minus sells) over the last `window` slots."""
+    net = 0.0
+    for slot, is_buy, sol, _user, _price, _rq in reversed(t.trades):
+        if slot <= now - window:
+            break
+        net += sol if is_buy else -sol
+    return net
 
 
 def close_value(state, mint, pos, marks):
@@ -296,13 +307,15 @@ def on_batch(state, batch):
         if (not exit_now and h.peak_value >= cost * (1.0 + TRAIL_ARM)
                 and value < h.peak_value * (1.0 - TRAIL)):
             exit_now = True
+        if not exit_now and net_flow(t, now, FADE_WINDOW) < -FADE_NET_SOL:
+            exit_now = True
         if (not exit_now and now - h.opened > MAX_HOLD
                 and value < cost * (1.0 + HOLD_IF_UP)):
             exit_now = True
         if not exit_now and h.creator is not None:
             # The creator dumping while we hold is a rug signal: leave at once.
             for slot, is_buy, _sol, user, _price, _rq in reversed(t.trades):
-                if slot <= now - CREATOR_WINDOW:
+                if slot <= now - FADE_WINDOW:
                     break
                 if user == h.creator and not is_buy:
                     exit_now = True

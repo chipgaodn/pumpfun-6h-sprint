@@ -49,16 +49,12 @@ A reserve-band rider with staged exits:
 2. **Sizing:** a single 0.20 SOL buy per coin, no pyramiding, at most 5 rider
    positions at once. One stake per coin keeps a loser cheap and leaves room
    for many shots at the tail.
-3. **Exits, whole position, first trigger wins:** stop-loss 15% under cost;
-   25% trailing stop once 15% up; exit at once if the creator sells while
-   we hold; 3000-slot time limit waived while 25% up. Half the position is
-   banked once it is 50% up, and the rest keeps riding the trail — that is
-   how the fat tail is captured instead of being given back. The stops are
-   deliberately loose: a tighter set (8% stop, 15% trail) scored −0.85 SOL
-   with a 9.8% win rate — bonding-curve prices are so volatile that tight
-   stops cut winners before they can run, and the profit leaned on 3 coins.
-   There is no fade exit: a pullback in net flow is normal noise on these
-   curves, not a sell signal.
+3. **Exits, whole position, first trigger wins:** stop-loss 8% under cost;
+   15% trailing stop once 10% up; exit when net flow over 20 slots turns
+   below -1 SOL; exit at once if the creator sells while we hold; 1500-slot
+   time limit waived while 25% up. Half the position is banked once it is
+   30% up, and the rest keeps riding the trail — that is how the fat tail is
+   captured instead of being given back.
 4. **Guardrail probes:** when own fills or distinct coins lag a pace toward
    24 coins / 200 fills over the window, buy 0.01 SOL of a liquid curve and
    sell it as soon as the buy lands. These are deliberately tiny; their job
@@ -82,15 +78,7 @@ between my machine and the sandbox. I vendored the shim unchanged under
   "top coins" line), the strategy is wrong, not lucky.
 - A rider bot can sit in cash for long stretches if no curve qualifies;
   the probes exist so that still clears the guardrails.
-- The 40–70 SOL band means the bot only trades coins that already ran;
+- The 15–90 SOL band means the bot only trades coins that already ran;
   if the final window's runners grow faster or slower than the dev
   window's, entries will be scarcer or later, and the trailing stop is
   what protects the downside in that case.
-- **The 5 SOL crossing does not transfer.** An offline backtest said
-  buying every coin at its first 5 SOL crossing would return +22 SOL, but
-  two graded versions built on it scored −3.17 SOL (with scale-in and
-  partial banking) and −2.31 SOL (single 0.05 SOL stake): in the real
-  harness the fill lands 2 slots after the decision, inside a fast move,
-  and the adds bought tops. The crossing entry was abandoned for the
-  band-crossing entry above, which graded best (−0.85 SOL with tight
-  exits) and is the base of this version.
