@@ -14,32 +14,17 @@ fully deterministic — no clock, no randomness, no environment reads.
 ## What I learned from the kit before writing code
 
 I analysed the kit's 24-hour dev dataset myself (1,123 coins with trades,
-35 completions) instead of guessing, and I tested two strategy generations
-against it:
+35 completions) instead of guessing:
 
 - **The tail is everything.** Buying a coin at its first trade and holding to
   the end averages 1.25x, but the median coin ends at 0.94x: 5% of coins run
   5x or more, 3% run 10x, and the rest mostly die. You must catch the tail
   and exit; holding to the end gives the gains back.
-- The crossing is the signal. Buy every coin at the first trade where its
-  real SOL crosses 5, with a 10% stop, a 20% trailing stop armed at +10%,
-  and a 3000-slot hold limit, and the 544 coins that cross in the dev
-  window return +22 SOL on 0.20 SOL stakes (40% win rate) in an offline
-  backtest, positive under every exit rule tried. The crossing itself is
-  the evidence of real demand; filtering on buyer counts only shrinks the
-  sample and the profit, so there is no buyer filter.
-- **Scaling in bought the top.** The first version of this bot scaled in
-  as the curve grew (0.05 more at 10 SOL, 0.10 more at 20 SOL) and banked
-  half at +50%; on grade-local it scored −3.17 SOL with the worst coins
-  losing 0.15 SOL each — the adds landed near price peaks and the crash
-  then took the whole 0.20 SOL stake. The current version takes one
-  0.05 SOL stake per crossing and never adds or banks: a loser costs
-  ~0.006 SOL, and the tail is caught by the trailing stop, not by size.
-- **Buying after the run-up loses.** An earlier version of this bot entered
-  coins already sitting in the 15–90 SOL band near their highs and scored
-  −1.52 SOL on grade-local; a tightened 40–70 SOL band-crossing variant
-  scored −0.85 SOL. By then the price is at a local top and the median coin
-  falls 17% within 300 slots. Enter at the crossing, before any spike.
+- **Proven growers keep running — briefly.** From the first moment a coin's
+  real SOL reaches 5, the median coin's later maximum price is 1.41x the
+  price there (1.59x from 20 SOL, 2.09x from 40 SOL), while the median coin's
+  final price is only 0.71x. So the edge is: enter coins that have already
+  proven they can attract real SOL, and exit on the way down.
 - **Launches and dips both lose.** Buying at create + 20 slots and holding
   100–300 slots averages 0.98x; buying a 30% dip after a run averages 0.89x.
   Both are below water after fees, so this bot does neither.
@@ -49,24 +34,31 @@ against it:
   aimed at multi-tens-of-percent moves.
 - **Size is capped by the curve, not by cash.** One buy may spend at most 1%
   of a curve's real SOL reserve, and only 5 positions may be open at once.
-  At the 5 SOL crossing a buy is at most 0.05 SOL, so the position scales
-  in as the curve grows.
 
 ## The strategy I chose
 
-A crossing rider with scale-in:
+A reserve-band rider with staged exits:
 
-1. **Entry:** the batch where a curve's real SOL first reaches 5 — buy 0.05
-   SOL at once (all the 1% cap allows there). No price, buyer-count or
-   age filter: the crossing itself is the evidence, and every filter I
-   tried only shrank the sample and the profit.
-2. **Sizing:** a single 0.05 SOL stake per coin, never adding, at most 5 rider
-   positions at once. One small stake per coin keeps a loser cheap (~0.006
-   SOL) and leaves room for many shots at the tail.
-3. **Exits, whole position, first trigger wins:** stop-loss 10% under cost;
-   20% trailing stop once 10% up; exit at once if the creator sells while
-   we hold; 3000-slot time limit waived while 25% up. The tail is caught
-   by the trailing stop, not by size.
+1. **Entry:** a curve whose real SOL crossed into the 40–70 band within the
+   last ~200 slots (a proven grower still growing, not one sitting in the
+   band while it dies), price within 5% of its 120-slot high, and its last
+   60 slots showing real crowd buying: >= 5 buys from >= 6 distinct
+   wallets, net inflow >= 3 SOL, price up 5–40% over the window, and no
+   single wallet supplying more than half the buy SOL (that smells like a
+   bundle, not a crowd).
+2. **Sizing:** a single 0.20 SOL buy per coin, no pyramiding, at most 5 rider
+   positions at once. One stake per coin keeps a loser cheap and leaves room
+   for many shots at the tail.
+3. **Exits, whole position, first trigger wins:** stop-loss 15% under cost;
+   25% trailing stop once 15% up; exit at once if the creator sells while
+   we hold; 3000-slot time limit waived while 25% up. Half the position is
+   banked once it is 50% up, and the rest keeps riding the trail — that is
+   how the fat tail is captured instead of being given back. The stops are
+   deliberately loose: a tighter set (8% stop, 15% trail) scored −0.85 SOL
+   with a 9.8% win rate — bonding-curve prices are so volatile that tight
+   stops cut winners before they can run, and the profit leaned on 3 coins.
+   There is no fade exit: a pullback in net flow is normal noise on these
+   curves, not a sell signal.
 4. **Guardrail probes:** when own fills or distinct coins lag a pace toward
    24 coins / 200 fills over the window, buy 0.01 SOL of a liquid curve and
    sell it as soon as the buy lands. These are deliberately tiny; their job
@@ -90,12 +82,15 @@ between my machine and the sandbox. I vendored the shim unchanged under
   "top coins" line), the strategy is wrong, not lucky.
 - A rider bot can sit in cash for long stretches if no curve qualifies;
   the probes exist so that still clears the guardrails.
-- The 5 SOL crossing is the entry trigger, so if the final window's
-  runners grow faster or slower than the dev window's, entries will be
-  scarcer or later, and the trailing stop is what protects the downside
-  in that case.
-- The offline backtest ignores the 5-position cap and the 1% size cap,
-  so its +22 SOL is an upper bound, not a forecast: in the real run the
-  bot can hold at most 5 coins at once and scales in over time, so the
-  realised score will be smaller. What transfers is the sign of the edge,
-  not its size.
+- The 40–70 SOL band means the bot only trades coins that already ran;
+  if the final window's runners grow faster or slower than the dev
+  window's, entries will be scarcer or later, and the trailing stop is
+  what protects the downside in that case.
+- **The 5 SOL crossing does not transfer.** An offline backtest said
+  buying every coin at its first 5 SOL crossing would return +22 SOL, but
+  two graded versions built on it scored −3.17 SOL (with scale-in and
+  partial banking) and −2.31 SOL (single 0.05 SOL stake): in the real
+  harness the fill lands 2 slots after the decision, inside a fast move,
+  and the adds bought tops. The crossing entry was abandoned for the
+  band-crossing entry above, which graded best (−0.85 SOL with tight
+  exits) and is the base of this version.

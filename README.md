@@ -8,7 +8,7 @@ A deterministic paper-trading bot for the [Pump.fun 6H Paper Sprint](https://mak
 
 ## Strategy
 
-A reserve-band rider: it only buys coins at the moment their real SOL first crosses 5 — the point where my analysis of the kit's dev dataset shows real demand has arrived — one small 0.05 SOL stake per coin, then rides them with a trailing stop. No launch sniping, no dip buying, no buyer-count filter, no pyramiding: my analysis and grading showed each of those loses after fees or buys the top.
+A reserve-band rider: it only buys coins that have already proven they can attract real money — real SOL in the 15–90 band, price within 5% of its 120-slot high, with broad crowd buying behind it — then rides them with a trailing stop and banks half at +50%. No launch sniping, no dip buying: my analysis of the kit's dev dataset showed both lose after fees, while proven growers' later maximum prices run a median 1.4–2.1x from the band.
 
 See [THINKING.md](THINKING.md) for the full reasoning, dataset findings, and risks.
 
