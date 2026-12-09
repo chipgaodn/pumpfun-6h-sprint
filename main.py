@@ -30,15 +30,12 @@ coins with trades, 35 completions):
   is at most 0.05 SOL; the position scales in as the curve grows.
 
 Strategy, in one paragraph: watch every curve's real SOL. The batch where a
-curve's real SOL first reaches 5 is the entry: buy 0.05 SOL at once. As the
-curve keeps growing, scale in only while the position is in profit — another
-0.05 SOL when real SOL reaches 10, another 0.10 SOL when it reaches 20 — for
-a 0.20 SOL position at most, one stake per coin, no other entries. A position
-exits whole on the first of: stop-loss 10% under cost, a 20% trailing stop
-once 10% up, a creator sell, or a 3000-slot time limit (waived while 25%
-up); half the position is banked once it is 50% up, and the rest keeps
-riding the trail. Tiny 0.01 SOL probe round trips keep the run on pace for
-the 20-coin guardrail when crossings are scarce. Everything is
+curve's real SOL first reaches 5 is the entry: buy 0.05 SOL at once, one
+stake per coin, never adding and never banking part of the position. A
+position exits whole on the first of: stop-loss 10% under cost, a 20%
+trailing stop once 10% up, a creator sell, or a 3000-slot time limit
+(waived while 25% up). Tiny 0.01 SOL probe round trips keep the run on pace
+for the 20-coin guardrail when crossings are scarce. Everything is
 deterministic: no clock, no randomness, and iteration only over
 insertion-ordered dicts fed by the batch stream.
 """
@@ -55,9 +52,8 @@ FEE = 0.0125  # protocol 95 bps + creator 30 bps, charged on each side of a trad
 
 # --- entry signal -----------------------------------------------------------
 CROSS_SOL = 5.0        # enter on the first trade where real SOL reaches this
-FIRST_SOL = 0.05       # first buy at the crossing (the 1% cap allows this much)
-SCALE_TIERS = ((10.0, 0.05), (20.0, 0.10))  # (real SOL, add SOL) while in profit
-STAKE_SOL = 0.20       # most SOL into one position in total
+FIRST_SOL = 0.05       # one buy at the crossing (the 1% cap allows this much)
+STAKE_SOL = 0.05       # one stake per coin; never add, never bank part of it
 MIN_BUY_SOL = 0.01     # smallest buy worth sending (also the guardrail round-trip size)
 BUY_SLIP_BPS = 10000   # slippage on buys left wide open; a missed fill costs more
 MAX_MAIN = 5           # most rider positions open at once
@@ -66,7 +62,6 @@ MAX_MAIN = 5           # most rider positions open at once
 STOP_LOSS = 0.10       # exit when close value falls this far under cost
 TRAIL = 0.20           # trailing stop from the position's best close value
 TRAIL_ARM = 0.10       # trailing stop arms once value reached cost * (1 + arm)
-TAKE_PROFIT = 0.50     # bank half the position once value reaches cost * (1 + this)
 MAX_HOLD = 3000        # slots; waived while the position is HOLD_IF_UP up
 HOLD_IF_UP = 0.25
 CREATOR_WINDOW = 20    # slots of tape checked for a creator sell
@@ -93,7 +88,7 @@ class Held:
     """Bookkeeping for one open rider position."""
 
     __slots__ = ("opened", "peak_value", "invested", "exiting", "filled",
-                 "banked", "last_value", "creator", "tier", "last_add_price")
+                 "last_value", "creator")
 
     def __init__(self, opened, creator, price):
         self.opened = opened
@@ -101,11 +96,8 @@ class Held:
         self.invested = 0.0      # SOL sent in buys for this position
         self.exiting = False
         self.filled = False      # some buy of this position filled
-        self.banked = False      # half already sold at the take-profit level
         self.last_value = 0.0
         self.creator = creator
-        self.tier = 0            # next scale-in tier index
-        self.last_add_price = price
 
 
 tapes = {}       # mint -> Tape, insertion order
@@ -206,17 +198,6 @@ def on_batch(state, batch):
             h.peak_value = value
         h.last_value = value
         t = tape_of(mint)
-        # Bank half once the position is 50% up, then let the rest ride.
-        if (not h.banked and not h.exiting
-                and value >= cost * (1.0 + TAKE_PROFIT)
-                and len(orders) < cap
-                and mint not in pending_by_mint):
-            half = int(pos.token_amount) // 2
-            if half > 0:
-                orders.append({"side": "sell", "mint": mint,
-                               "token_amount": half,
-                               "max_slippage_bps": 10000})
-                h.banked = True
         exit_now = h.exiting
         if not exit_now and value < cost * (1.0 - STOP_LOSS):
             exit_now = True
@@ -267,7 +248,7 @@ def on_batch(state, batch):
         if not selling:
             probes[mint] = True
 
-    # --- entries and scale-ins ----------------------------------------------
+    # --- entries ------------------------------------------------------------
     free = state.free_cash_lamports() / LAMPORTS
     slots_left = state.hello["caps"]["max_open_positions"] - state.committed_position_count()
     for mint in traded:
@@ -276,66 +257,34 @@ def on_batch(state, batch):
         curve = state.curves.get(mint)
         if curve is None or curve.complete:
             continue
-        if mint in pending_by_mint or mint in probes:
+        if mint in pending_by_mint or mint in probes or mint in held:
             continue
         rq_sol = curve.real_quote_reserves / LAMPORTS
         t = tape_of(mint)
-        h = held.get(mint)
-        if h is None:
-            # The crossing: first trade where real SOL reaches CROSS_SOL.
-            if mint in crossed or rq_sol < CROSS_SOL:
-                if rq_sol >= CROSS_SOL:
-                    crossed.add(mint)
-                continue
-            crossed.add(mint)
-            if slots_left <= 0:
-                continue
-            # Size in integer lamports against the harness's own cap, so a
-            # float rounding can never push the order over the cap.
-            cap_lamports = state.max_buy_lamports(mint)
-            amount_lamports = min(cap_lamports, int(FIRST_SOL * LAMPORTS))
-            if amount_lamports > int((free - tx) * LAMPORTS):
-                amount_lamports = int((free - tx) * LAMPORTS)
-            if amount_lamports < int(MIN_BUY_SOL * LAMPORTS):
-                continue
-            orders.append({"side": "buy", "mint": mint,
-                           "quote_lamports": amount_lamports,
-                           "max_slippage_bps": BUY_SLIP_BPS})
-            amount = amount_lamports / LAMPORTS
-            free -= amount + tx
-            held[mint] = Held(now, t.creator, price_of(curve))
-            held[mint].invested = amount
-            slots_left -= 1
-        else:
-            # Scale in only while the position is in profit and the curve
-            # keeps growing past the next tier.
-            if h.exiting or not h.filled or h.tier >= len(SCALE_TIERS):
-                continue
-            tier_rq, tier_sol = SCALE_TIERS[h.tier]
-            if rq_sol < tier_rq:
-                continue
-            pos = state.positions.get(mint)
-            if pos is None:
-                continue
-            if h.last_value < int(pos.cost_lamports) / LAMPORTS:
-                continue
-            if price_of(curve) < h.last_add_price:
-                continue
-            cap_lamports = state.max_buy_lamports(mint)
-            want = min(tier_sol, STAKE_SOL - h.invested)
-            amount_lamports = min(cap_lamports, int(want * LAMPORTS))
-            if amount_lamports > int((free - tx) * LAMPORTS):
-                amount_lamports = int((free - tx) * LAMPORTS)
-            if amount_lamports < int(MIN_BUY_SOL * LAMPORTS):
-                continue
-            orders.append({"side": "buy", "mint": mint,
-                           "quote_lamports": amount_lamports,
-                           "max_slippage_bps": BUY_SLIP_BPS})
-            amount = amount_lamports / LAMPORTS
-            free -= amount + tx
-            h.invested += amount
-            h.tier += 1
-            h.last_add_price = price_of(curve)
+        # The crossing: first trade where real SOL reaches CROSS_SOL.
+        if mint in crossed or rq_sol < CROSS_SOL:
+            if rq_sol >= CROSS_SOL:
+                crossed.add(mint)
+            continue
+        crossed.add(mint)
+        if slots_left <= 0:
+            continue
+        # Size in integer lamports against the harness's own cap, so a float
+        # rounding can never push the order over the cap.
+        cap_lamports = state.max_buy_lamports(mint)
+        amount_lamports = min(cap_lamports, int(FIRST_SOL * LAMPORTS))
+        if amount_lamports > int((free - tx) * LAMPORTS):
+            amount_lamports = int((free - tx) * LAMPORTS)
+        if amount_lamports < int(MIN_BUY_SOL * LAMPORTS):
+            continue
+        orders.append({"side": "buy", "mint": mint,
+                       "quote_lamports": amount_lamports,
+                       "max_slippage_bps": BUY_SLIP_BPS})
+        amount = amount_lamports / LAMPORTS
+        free -= amount + tx
+        held[mint] = Held(now, t.creator, price_of(curve))
+        held[mint].invested = amount
+        slots_left -= 1
 
     # --- guardrail pacing: open a probe when fills or coins lag the pace ----
     if (len(probes) < MAX_PROBES and slots_left > 0

@@ -21,14 +21,21 @@ against it:
   the end averages 1.25x, but the median coin ends at 0.94x: 5% of coins run
   5x or more, 3% run 10x, and the rest mostly die. You must catch the tail
   and exit; holding to the end gives the gains back.
-- **The crossing is the signal.** Buy every coin at the first trade where its
+- The crossing is the signal. Buy every coin at the first trade where its
   real SOL crosses 5, with a 10% stop, a 20% trailing stop armed at +10%,
-  half banked at +50% and a 3000-slot hold limit, and the 544 coins that
-  cross in the dev window return +22 SOL on 0.20 SOL stakes (40% win rate),
-  positive under every exit rule tried. The crossing itself is the evidence
-  of real demand; filtering on buyer counts only shrinks the sample and the
-  profit, so there is no buyer filter.
-- **Buying after the run-up loses.** The first version of this bot entered
+  and a 3000-slot hold limit, and the 544 coins that cross in the dev
+  window return +22 SOL on 0.20 SOL stakes (40% win rate) in an offline
+  backtest, positive under every exit rule tried. The crossing itself is
+  the evidence of real demand; filtering on buyer counts only shrinks the
+  sample and the profit, so there is no buyer filter.
+- **Scaling in bought the top.** The first version of this bot scaled in
+  as the curve grew (0.05 more at 10 SOL, 0.10 more at 20 SOL) and banked
+  half at +50%; on grade-local it scored −3.17 SOL with the worst coins
+  losing 0.15 SOL each — the adds landed near price peaks and the crash
+  then took the whole 0.20 SOL stake. The current version takes one
+  0.05 SOL stake per crossing and never adds or banks: a loser costs
+  ~0.006 SOL, and the tail is caught by the trailing stop, not by size.
+- **Buying after the run-up loses.** An earlier version of this bot entered
   coins already sitting in the 15–90 SOL band near their highs and scored
   −1.52 SOL on grade-local; a tightened 40–70 SOL band-crossing variant
   scored −0.85 SOL. By then the price is at a local top and the median coin
@@ -53,16 +60,13 @@ A crossing rider with scale-in:
    SOL at once (all the 1% cap allows there). No price, buyer-count or
    age filter: the crossing itself is the evidence, and every filter I
    tried only shrank the sample and the profit.
-2. **Sizing:** scale in only while the position is in profit — another 0.05
-   SOL when real SOL reaches 10, another 0.10 SOL when it reaches 20 — for
-   a 0.20 SOL position at most, one stake per coin, at most 5 rider
-   positions at once. Scaling in on growth (not on price spikes) keeps a
-   loser cheap and lets a real runner get size.
+2. **Sizing:** a single 0.05 SOL stake per coin, never adding, at most 5 rider
+   positions at once. One small stake per coin keeps a loser cheap (~0.006
+   SOL) and leaves room for many shots at the tail.
 3. **Exits, whole position, first trigger wins:** stop-loss 10% under cost;
    20% trailing stop once 10% up; exit at once if the creator sells while
-   we hold; 3000-slot time limit waived while 25% up. Half the position is
-   banked once it is 50% up, and the rest keeps riding the trail — that is
-   how the fat tail is captured instead of being given back.
+   we hold; 3000-slot time limit waived while 25% up. The tail is caught
+   by the trailing stop, not by size.
 4. **Guardrail probes:** when own fills or distinct coins lag a pace toward
    24 coins / 200 fills over the window, buy 0.01 SOL of a liquid curve and
    sell it as soon as the buy lands. These are deliberately tiny; their job
