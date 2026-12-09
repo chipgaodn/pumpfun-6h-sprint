@@ -39,20 +39,21 @@ I analysed the kit's 24-hour dev dataset myself (1,123 coins with trades,
 
 A reserve-band rider with staged exits:
 
-1. **Entry:** a curve with real SOL in the 15–90 band (a proven grower, not
-   a launch, not a finished run), price within 5% of its 120-slot high, and
-   its last 60 slots showing real crowd buying: >= 5 buys from >= 6 distinct
-   wallets, net inflow >= 2 SOL, price up 2–60% over the window, and no
+1. **Entry:** a curve whose real SOL crossed into the 40–70 band within the
+   last ~200 slots (a proven grower still growing, not one sitting in the
+   band while it dies), price within 5% of its 120-slot high, and its last
+   60 slots showing real crowd buying: >= 5 buys from >= 6 distinct
+   wallets, net inflow >= 3 SOL, price up 5–40% over the window, and no
    single wallet supplying more than half the buy SOL (that smells like a
    bundle, not a crowd).
-2. **Sizing:** a single 0.25 SOL buy per coin, no pyramiding, at most 5 rider
+2. **Sizing:** a single 0.20 SOL buy per coin, no pyramiding, at most 5 rider
    positions at once. One stake per coin keeps a loser cheap and leaves room
    for many shots at the tail.
-3. **Exits, whole position, first trigger wins:** stop-loss 12% under cost;
-   20% trailing stop once 12% up; exit when net flow over 30 slots turns
-   below -2 SOL; exit at once if the creator sells while we hold; 3000-slot
+3. **Exits, whole position, first trigger wins:** stop-loss 8% under cost;
+   15% trailing stop once 10% up; exit when net flow over 20 slots turns
+   below -1 SOL; exit at once if the creator sells while we hold; 1500-slot
    time limit waived while 25% up. Half the position is banked once it is
-   50% up, and the rest keeps riding the trail — that is how the fat tail is
+   30% up, and the rest keeps riding the trail — that is how the fat tail is
    captured instead of being given back.
 4. **Guardrail probes:** when own fills or distinct coins lag a pace toward
    24 coins / 200 fills over the window, buy 0.01 SOL of a liquid curve and
